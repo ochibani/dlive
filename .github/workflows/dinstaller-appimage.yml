@@ -1,0 +1,76 @@
+name: Update dinstaller AppImage
+
+on:
+  # Run manually from the Actions tab
+  workflow_dispatch:
+  # Check for a new dinstaller release every day at 03:00 UTC
+  schedule:
+    - cron: "0 3 * * *"
+  # Optional: the dinstaller repo can POST a repository_dispatch of this type
+  # on every new release to trigger this workflow instantly.
+  repository_dispatch:
+    types: [dinstaller-release]
+
+# Needed to push the committed AppImage back to the repo
+permissions:
+  contents: write
+
+# Never run two updaters at once (both push to main)
+concurrency:
+  group: dinstaller-appimage
+  cancel-in-progress: false
+
+env:
+  DIN_REPO: ochibani/dinstaller     # public repo that publishes the AppImage
+  BIN_NAME: dinstaller              # filename placed in /usr/local/bin
+  BIN_DIR: airootfs/usr/local/bin   # destination inside this repo
+
+jobs:
+  update-appimage:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout dlive
+        uses: actions/checkout@v4
+
+      - name: Fetch latest dinstaller AppImage and install it
+        env:
+          # The dinstaller repo is public, so the default token is enough
+          # (used only to raise the GitHub API rate limit).
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+
+          tmp="$(mktemp -d)"
+          gh release download --repo "$DIN_REPO" --pattern '*.AppImage' --dir "$tmp"
+
+          # Prefer an x86_64 build, otherwise take any AppImage in the release
+          appimage="$(find "$tmp" -maxdepth 1 -type f -iname '*x86_64*.AppImage' | sort | head -n1 || true)"
+          if [ -z "$appimage" ]; then
+            appimage="$(find "$tmp" -maxdepth 1 -type f -iname '*.AppImage' | sort | head -n1 || true)"
+          fi
+          if [ -z "$appimage" ]; then
+            echo "::error::No AppImage asset found in the latest ${DIN_REPO} release"
+            exit 1
+          fi
+          echo "Using $(basename "$appimage")"
+
+          mkdir -p "$BIN_DIR"
+          # Remove any previously committed AppImage so only the latest remains
+          rm -f "$BIN_DIR"/*.AppImage "$BIN_DIR/$BIN_NAME"
+
+          install -m 0755 "$appimage" "$BIN_DIR/$BIN_NAME"
+          chmod +x "$BIN_DIR/$BIN_NAME"
+          ls -l "$BIN_DIR/$BIN_NAME"
+
+      - name: Commit and push if the AppImage changed
+        run: |
+          set -euo pipefail
+          if [ -z "$(git status --porcelain -- "$BIN_DIR")" ]; then
+            echo "No changes, nothing to commit."
+            exit 0
+          fi
+          git config user.name  "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -- "$BIN_DIR"
+          git commit -m "Update dinstaller AppImage [skip ci]"
+          git push
