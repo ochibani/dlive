@@ -3,7 +3,7 @@
 
 iso_name="dinstaller"
 iso_label="DINSTALLER_$(date --date="@${SOURCE_DATE_EPOCH:-$(date +%s)}" +%Y%m)"
-iso_publisher="Dinstaller <https://github.com/ochibani/distro-installer>"
+iso_publisher="Dinstaller <https://github.com/ochibani/dinstaller>"
 iso_application="Dinstaller Live/Rescue DVD"
 iso_version="$(date --date="@${SOURCE_DATE_EPOCH:-$(date +%s)}" +%Y.%m.%d)"
 install_dir="dinstaller"
@@ -24,4 +24,5 @@ file_permissions=(
   ["/usr/local/bin/choose-mirror"]="0:0:755"
   ["/usr/local/bin/Installation_guide"]="0:0:755"
   ["/usr/local/bin/livecd-sound"]="0:0:755"
+  ["/usr/local/bin/dinstaller"]="0:0:755"
 )
