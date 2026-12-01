@@ -1,4 +1,4 @@
-name: Update dinstaller AppImage
+name: Update dinstaller AppImage (immutable)
 
 on:
   # Run manually from the Actions tab
@@ -17,7 +17,7 @@ permissions:
 
 # Never run two updaters at once (both push to main)
 concurrency:
-  group: dinstaller-appimage
+  group: dinstaller-appimage-immutable
   cancel-in-progress: false
 
 env:
@@ -29,27 +29,32 @@ jobs:
   update-appimage:
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout dlive
+      - name: Checkout dlive (immutable branch)
         uses: actions/checkout@v4
+        with:
+          ref: immutable
 
-      - name: Fetch latest dinstaller AppImage and install it
+      - name: Fetch latest immutable dinstaller AppImage and install it
         env:
-          # The dinstaller repo is public, so the default token is enough
-          # (used only to raise the GitHub API rate limit).
+          # The dinstaller repo is public; the default token is enough
+          # (and helps with GitHub API rate limits).
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
 
           tmp="$(mktemp -d)"
-          gh release download --repo "$DIN_REPO" --pattern '*.AppImage' --dir "$tmp"
+          if ! gh release download --repo "$DIN_REPO" --pattern '*.AppImage' --dir "$tmp"; then
+            echo "::error::Could not download a release AppImage from ${DIN_REPO}. Check that the repo has a published GitHub Release with a *.AppImage asset."
+            exit 1
+          fi
 
-          # Prefer an x86_64 build, otherwise take any AppImage in the release
-          appimage="$(find "$tmp" -maxdepth 1 -type f -iname '*x86_64*.AppImage' | sort | head -n1 || true)"
+          # Prefer the immutable x86_64 build for this branch.
+          appimage="$(find "$tmp" -maxdepth 1 -type f -iname '*immutable*x86_64*.AppImage' | sort | head -n1 || true)"
           if [ -z "$appimage" ]; then
-            appimage="$(find "$tmp" -maxdepth 1 -type f -iname '*.AppImage' | sort | head -n1 || true)"
+            appimage="$(find "$tmp" -maxdepth 1 -type f -iname '*immutable*.AppImage' | sort | head -n1 || true)"
           fi
           if [ -z "$appimage" ]; then
-            echo "::error::No AppImage asset found in the latest ${DIN_REPO} release"
+            echo "::error::No immutable AppImage asset found in the latest ${DIN_REPO} release"
             exit 1
           fi
           echo "Using $(basename "$appimage")"
@@ -72,5 +77,5 @@ jobs:
           git config user.name  "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add -- "$BIN_DIR"
-          git commit -m "Update dinstaller AppImage [skip ci]"
-          git push
+          git commit -m "Update immutable dinstaller AppImage [skip ci]"
+          git push origin HEAD:immutable
