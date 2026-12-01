@@ -34,17 +34,24 @@ jobs:
 
       - name: Fetch latest dinstaller AppImage and install it
         env:
-          # The dinstaller repo is public, so the default token is enough
-          # (used only to raise the GitHub API rate limit).
+          # The dinstaller repo is public; the default token is enough
+          # (and helps with GitHub API rate limits).
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
 
           tmp="$(mktemp -d)"
-          gh release download --repo "$DIN_REPO" --pattern '*.AppImage' --dir "$tmp"
+          if ! gh release download --repo "$DIN_REPO" --pattern '*.AppImage' --dir "$tmp"; then
+            echo "::error::Could not download a release AppImage from ${DIN_REPO}. Check that the repo has a published GitHub Release with a *.AppImage asset."
+            exit 1
+          fi
 
-          # Prefer an x86_64 build, otherwise take any AppImage in the release
-          appimage="$(find "$tmp" -maxdepth 1 -type f -iname '*x86_64*.AppImage' | sort | head -n1 || true)"
+          # Prefer the regular x86_64 build; avoid immutable variants unless
+          # that's the only AppImage available.
+          appimage="$(find "$tmp" -maxdepth 1 -type f -iname '*x86_64*.AppImage' ! -iname '*immutable*' | sort | head -n1 || true)"
+          if [ -z "$appimage" ]; then
+            appimage="$(find "$tmp" -maxdepth 1 -type f -iname '*x86_64*.AppImage' | sort | head -n1 || true)"
+          fi
           if [ -z "$appimage" ]; then
             appimage="$(find "$tmp" -maxdepth 1 -type f -iname '*.AppImage' | sort | head -n1 || true)"
           fi
