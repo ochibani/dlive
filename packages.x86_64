@@ -11,7 +11,6 @@ bind
 bolt
 breeze-gtk
 brltty
-broadcom-wl
 btrfs-progs
 clonezilla
 cloud-init
@@ -115,7 +114,6 @@ openvpn
 os-prober
 partclone
 parted
-paru
 partimage
 pcsclite
 pkgconf
