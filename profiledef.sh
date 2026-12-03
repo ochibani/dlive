@@ -25,4 +25,5 @@ file_permissions=(
   ["/usr/local/bin/Installation_guide"]="0:0:755"
   ["/usr/local/bin/livecd-sound"]="0:0:755"
   ["/usr/local/bin/dinstaller"]="0:0:755"
+  ["/usr/share/polkit-1/actions/org.dlive.dinstaller.policy"]="0:0:644"
 )

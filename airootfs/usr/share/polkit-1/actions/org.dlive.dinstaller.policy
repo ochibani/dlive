@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE policyconfig PUBLIC
+ "-//freedesktop//DTD PolicyKit Policy Configuration 1.0//EN"
+ "http://www.freedesktop.org/standards/PolicyKit/1/policyconfig.dtd">
+<policyconfig>
+
+  <vendor>dlive</vendor>
+  <vendor_url>https://github.com/ochibani/dlive</vendor_url>
+
+  <!--
+    pkexec matches an action by the exact (canonical) path of the program it
+    is asked to run.  The policy bundled inside the dinstaller AppImage only
+    applies to /usr/bin/calamares, so without this action pkexec falls back to
+    org.freedesktop.policykit.exec, which is not allowed to keep DISPLAY /
+    XAUTHORITY and therefore cannot start a GUI application.
+  -->
+  <action id="org.dlive.dinstaller">
+    <description>Run the distro installer</description>
+    <message>Authentication is required to run the distro installer</message>
+    <icon_name>system-software-install</icon_name>
+    <defaults>
+      <allow_any>auth_admin</allow_any>
+      <allow_inactive>auth_admin</allow_inactive>
+      <!-- The live session user (liveuser, in wheel) is already the active
+           console user and is allowed to install the system. -->
+      <allow_active>yes</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/local/bin/dinstaller</annotate>
+    <annotate key="org.freedesktop.policykit.exec.allow_gui">true</annotate>
+  </action>
+
+</policyconfig>
