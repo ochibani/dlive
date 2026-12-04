@@ -1,3 +1,5 @@
-# Ignore downloaded dinstaller AppImage files.
-# The ISO runtime is tracked separately as airootfs/usr/local/bin/dinstaller.
+# Installer binary (kept locally, not tracked)
+airootfs/usr/local/bin/dinstaller
+
+# Downloaded dinstaller AppImage files
 *.AppImage
