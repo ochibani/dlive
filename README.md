@@ -1,5 +1,5 @@
 # Distro Installer Live
-Custom archiso profile to create Dinstaller installation ISO.
+Custom archiso profile to create [`Dinstaller`](https://github.com/ochibani/dinstaller) installation ISO.
 
 # Build the iso
 ```
