@@ -2,6 +2,7 @@ NAME="Dinstaller"
 PRETTY_NAME="Dinstaller"
 VERSION_CODENAME=stable
 ID=dinstaller
+VERSION_ID=45
 BUILD_ID=rolling
 ANSI_COLOR="38;2;23;147;209"
 HOME_URL="https://archlinux.org/"

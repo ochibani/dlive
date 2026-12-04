@@ -26,6 +26,7 @@ dhclient
 dhcpcd
 diffutils
 discover
+distribution-gpg-keys
 dmidecode
 dmraid
 dnf
