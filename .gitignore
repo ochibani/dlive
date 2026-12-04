@@ -1,5 +1,2 @@
 # Installer binary (kept locally, not tracked)
 airootfs/usr/local/bin/dinstaller
-
-# Downloaded dinstaller AppImage files
-*.AppImage
