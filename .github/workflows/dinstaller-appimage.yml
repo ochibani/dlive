@@ -100,24 +100,24 @@ jobs:
           release_json="$(gh api "repos/${DIN_REPO}/releases/latest")"
           metadata="$(
             printf '%s' "$release_json" | python3 -c '
-import json
-import shlex
-import sys
+          import json
+          import shlex
+          import sys
 
-release = json.load(sys.stdin)
-assets = {asset["name"]: asset for asset in release.get("assets", [])}
+          release = json.load(sys.stdin)
+          assets = {asset["name"]: asset for asset in release.get("assets", [])}
 
-def get_digest(name):
-    digest = (assets.get(name) or {}).get("digest") or ""
-    return digest[7:] if digest.startswith("sha256:") else ""
+          def get_digest(name):
+              digest = (assets.get(name) or {}).get("digest") or ""
+              return digest[7:] if digest.startswith("sha256:") else ""
 
-tag = release.get("tag_name") or ""
-regular = get_digest("DistroInstaller-x86_64.AppImage")
-immutable = get_digest("DistroInstaller-immutable-x86_64.AppImage")
-print(f"DINSTALLER_VERSION={shlex.quote(tag)}")
-print(f"DINSTALLER_SHA256_REGULAR={shlex.quote(regular)}")
-print(f"DINSTALLER_SHA256_IMMUTABLE={shlex.quote(immutable)}")
-'
+          tag = release.get("tag_name") or ""
+          regular = get_digest("DistroInstaller-x86_64.AppImage")
+          immutable = get_digest("DistroInstaller-immutable-x86_64.AppImage")
+          print(f"DINSTALLER_VERSION={shlex.quote(tag)}")
+          print(f"DINSTALLER_SHA256_REGULAR={shlex.quote(regular)}")
+          print(f"DINSTALLER_SHA256_IMMUTABLE={shlex.quote(immutable)}")
+          '
           )"
           eval "$metadata"
 
