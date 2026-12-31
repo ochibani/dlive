@@ -1,9 +1,9 @@
-name: Update dlive (Fedora + AppImage)
+name: Update dlive release metadata and Fedora
 
 on:
   # Run manually from the Actions tab
   workflow_dispatch:
-  # Daily: refresh the AppImage and pick up a new Fedora release when it appears
+  # Daily: refresh release metadata and pick up a new Fedora release when it appears
   schedule:
     - cron: "0 3 * * *"
   # Optional: the dinstaller repo can POST a repository_dispatch of this type
@@ -21,18 +21,20 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  DIN_REPO: ochibani/dinstaller     # public repo that publishes the AppImage
-  BIN_NAME: dinstaller              # filename placed in /usr/local/bin
-  BIN_DIR: airootfs/usr/local/bin   # destination inside this repo
+  DIN_REPO: ochibani/dinstaller # public repo that publishes the AppImage
 
 jobs:
-  main:
+  update:
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        branch: [main, immutable]
     steps:
-      - name: Checkout dlive (main)
+      - name: Checkout dlive (${{ matrix.branch }})
         uses: actions/checkout@v4
         with:
-          ref: main
+          ref: ${{ matrix.branch }}
 
       - name: Detect newest stable Fedora release
         id: fedora
@@ -89,199 +91,64 @@ jobs:
           sed -i "s/^VERSION_ID=.*/VERSION_ID=$LATEST/" airootfs/etc/os-release
           grep -qx "VERSION_ID=$LATEST" airootfs/etc/os-release
 
-      - name: Configure git
-        run: |
-          git config user.name  "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-
-      - name: Commit and push Fedora VERSION_ID
-        if: steps.fedora.outputs.latest != ''
-        env:
-          LATEST: ${{ steps.fedora.outputs.latest }}
-        run: |
-          set -euo pipefail
-
-          git add airootfs/etc/os-release
-          if git diff --cached --quiet -- airootfs/etc/os-release; then
-            echo "Fedora VERSION_ID is already $LATEST."
-            exit 0
-          fi
-
-          git commit -m "Update Fedora release to $LATEST [skip ci]"
-          git push origin HEAD:main
-
-      - name: Fetch latest dinstaller AppImage and install it
+      - name: Update pinned dinstaller release metadata
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
 
-          tmp="$(mktemp -d)"
-          if ! gh release download --repo "$DIN_REPO" --pattern '*.AppImage' --dir "$tmp"; then
-            echo "::error::Could not download a release AppImage from ${DIN_REPO}. Check that the repo has a published GitHub Release with a *.AppImage asset."
-            exit 1
-          fi
+          release_json="$(gh api "repos/${DIN_REPO}/releases/latest")"
+          metadata="$(
+            printf '%s' "$release_json" | python3 -c '
+import json
+import shlex
+import sys
 
-          # Prefer the regular x86_64 build; avoid immutable variants unless
-          # that is the only AppImage available.
-          appimage="$(find "$tmp" -maxdepth 1 -type f -iname '*x86_64*.AppImage' ! -iname '*immutable*' | sort | head -n1 || true)"
-          if [ -z "$appimage" ]; then
-            appimage="$(find "$tmp" -maxdepth 1 -type f -iname '*x86_64*.AppImage' | sort | head -n1 || true)"
-          fi
-          if [ -z "$appimage" ]; then
-            appimage="$(find "$tmp" -maxdepth 1 -type f -iname '*.AppImage' | sort | head -n1 || true)"
-          fi
-          if [ -z "$appimage" ]; then
-            echo "::error::No AppImage asset found in the latest ${DIN_REPO} release"
-            exit 1
-          fi
-          echo "Using $(basename "$appimage")"
+release = json.load(sys.stdin)
+assets = {asset["name"]: asset for asset in release.get("assets", [])}
 
-          mkdir -p "$BIN_DIR"
-          # Remove any previously committed AppImage so only the latest remains
-          rm -f "$BIN_DIR"/*.AppImage "$BIN_DIR/$BIN_NAME"
-          install -m 0755 "$appimage" "$BIN_DIR/$BIN_NAME"
-          chmod +x "$BIN_DIR/$BIN_NAME"
-          ls -l "$BIN_DIR/$BIN_NAME"
+def get_digest(name):
+    digest = (assets.get(name) or {}).get("digest") or ""
+    return digest[7:] if digest.startswith("sha256:") else ""
 
-      - name: Commit and push dinstaller AppImage
-        run: |
-          set -euo pipefail
+tag = release.get("tag_name") or ""
+regular = get_digest("DistroInstaller-x86_64.AppImage")
+immutable = get_digest("DistroInstaller-immutable-x86_64.AppImage")
+print(f"DINSTALLER_VERSION={shlex.quote(tag)}")
+print(f"DINSTALLER_SHA256_REGULAR={shlex.quote(regular)}")
+print(f"DINSTALLER_SHA256_IMMUTABLE={shlex.quote(immutable)}")
+'
+          )"
+          eval "$metadata"
 
-          # The binary is gitignored, so force-add it before checking for changes.
-          git add -f -- "$BIN_DIR"
-          if git diff --cached --quiet -- "$BIN_DIR"; then
-            echo "No AppImage changes, nothing to commit."
+          if [ -z "$DINSTALLER_VERSION" ] || [ -z "$DINSTALLER_SHA256_REGULAR" ] || [ -z "$DINSTALLER_SHA256_IMMUTABLE" ]; then
+            echo "::warning::Could not read latest dinstaller release version/digests; keeping existing pin."
             exit 0
           fi
 
-          git commit -m "Update dinstaller AppImage [skip ci]"
-          git push origin HEAD:main
-
-  immutable:
-    runs-on: ubuntu-latest
-    steps:
-      - name: Checkout dlive (immutable branch)
-        uses: actions/checkout@v4
-        with:
-          ref: immutable
-
-      - name: Detect newest stable Fedora release
-        id: fedora
-        run: |
-          set -euo pipefail
-
-          latest=""
-          if ! latest="$(
-            curl -fsSL https://dl.fedoraproject.org/pub/fedora/linux/releases/ \
-              | grep -oE 'href="[0-9]+/"' \
-              | grep -oE '[0-9]+' \
-              | sort -n \
-              | tail -n1
-          )"; then
-            latest=""
-          fi
-
-          if [ -z "$latest" ]; then
-            echo "::warning::Could not detect a Fedora release; skipping VERSION_ID update."
-            echo "latest=" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-
-          # Only accept a release that has a complete Everything/x86_64 tree.
-          base="https://dl.fedoraproject.org/pub/fedora/linux/releases/$latest/Everything/x86_64/os"
-          if ! curl -fsSI --retry 3 "$base/repodata/repomd.xml" >/dev/null; then
-            echo "::warning::Fedora $latest does not have a complete Everything/x86_64 tree; skipping VERSION_ID update."
-            echo "latest=" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-
-          echo "Newest stable Fedora release: $latest"
-          echo "latest=$latest" >> "$GITHUB_OUTPUT"
-
-      - name: Update VERSION_ID in os-release
-        if: steps.fedora.outputs.latest != ''
-        env:
-          LATEST: ${{ steps.fedora.outputs.latest }}
-        run: |
-          set -euo pipefail
-
-          if [ ! -f airootfs/etc/os-release ]; then
-            echo "::error::airootfs/etc/os-release not found"
-            exit 1
-          fi
-          if ! grep -q '^VERSION_ID=' airootfs/etc/os-release; then
-            echo "::error::airootfs/etc/os-release has no VERSION_ID"
-            exit 1
-          fi
-
-          current="$(sed -n 's/^VERSION_ID=//p' airootfs/etc/os-release | tail -n1)"
-          echo "Fedora VERSION_ID: ${current:-<none>} -> $LATEST"
-
-          sed -i "s/^VERSION_ID=.*/VERSION_ID=$LATEST/" airootfs/etc/os-release
-          grep -qx "VERSION_ID=$LATEST" airootfs/etc/os-release
+          cat > dinstaller-release.env <<EOF
+          # Pinned dinstaller release used by fetch-dinstaller.sh.
+          # Updated automatically by .github/workflows/dinstaller-appimage.yml.
+          DINSTALLER_VERSION=$DINSTALLER_VERSION
+          DINSTALLER_SHA256_REGULAR=$DINSTALLER_SHA256_REGULAR
+          DINSTALLER_SHA256_IMMUTABLE=$DINSTALLER_SHA256_IMMUTABLE
+          EOF
+          cat dinstaller-release.env
 
       - name: Configure git
         run: |
           git config user.name  "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
 
-      - name: Commit and push Fedora VERSION_ID
-        if: steps.fedora.outputs.latest != ''
-        env:
-          LATEST: ${{ steps.fedora.outputs.latest }}
+      - name: Commit and push updates
         run: |
           set -euo pipefail
 
-          git add airootfs/etc/os-release
-          if git diff --cached --quiet -- airootfs/etc/os-release; then
-            echo "Fedora VERSION_ID is already $LATEST."
+          git add airootfs/etc/os-release dinstaller-release.env
+          if git diff --cached --quiet; then
+            echo "No release metadata or Fedora updates needed."
             exit 0
           fi
 
-          git commit -m "Update immutable Fedora release to $LATEST [skip ci]"
-          git push origin HEAD:immutable
-
-      - name: Fetch latest immutable dinstaller AppImage and install it
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          set -euo pipefail
-
-          tmp="$(mktemp -d)"
-          if ! gh release download --repo "$DIN_REPO" --pattern '*.AppImage' --dir "$tmp"; then
-            echo "::error::Could not download a release AppImage from ${DIN_REPO}. Check that the repo has a published GitHub Release with a *.AppImage asset."
-            exit 1
-          fi
-
-          # Prefer the immutable x86_64 build for this branch.
-          appimage="$(find "$tmp" -maxdepth 1 -type f -iname '*immutable*x86_64*.AppImage' | sort | head -n1 || true)"
-          if [ -z "$appimage" ]; then
-            appimage="$(find "$tmp" -maxdepth 1 -type f -iname '*immutable*.AppImage' | sort | head -n1 || true)"
-          fi
-          if [ -z "$appimage" ]; then
-            echo "::error::No immutable AppImage asset found in the latest ${DIN_REPO} release"
-            exit 1
-          fi
-          echo "Using $(basename "$appimage")"
-
-          mkdir -p "$BIN_DIR"
-          # Remove any previously committed AppImage so only the latest remains
-          rm -f "$BIN_DIR"/*.AppImage "$BIN_DIR/$BIN_NAME"
-          install -m 0755 "$appimage" "$BIN_DIR/$BIN_NAME"
-          chmod +x "$BIN_DIR/$BIN_NAME"
-          ls -l "$BIN_DIR/$BIN_NAME"
-
-      - name: Commit and push immutable dinstaller AppImage
-        run: |
-          set -euo pipefail
-
-          # The binary is gitignored, so force-add it before checking for changes.
-          git add -f -- "$BIN_DIR"
-          if git diff --cached --quiet -- "$BIN_DIR"; then
-            echo "No AppImage changes, nothing to commit."
-            exit 0
-          fi
-
-          git commit -m "Update immutable dinstaller AppImage [skip ci]"
-          git push origin HEAD:immutable
+          git commit -m "Update release metadata and Fedora release [skip ci]"
+          git push origin "HEAD:${{ matrix.branch }}"
